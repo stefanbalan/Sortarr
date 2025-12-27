@@ -1,11 +1,10 @@
-﻿using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 
 //using Microsoft.Extensions.Logging.Debug;
 
 namespace Sortarr.Web.Data;
 
-public class SortarrContext : DbContext
+public class SortarrContext(DbContextOptions<SortarrContext> options) : DbContext(options)
 {
     // public static readonly LoggerFactory ConsoleLoggerFactory
     //     = new LoggerFactory(
