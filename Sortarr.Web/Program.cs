@@ -20,6 +20,8 @@ var connectionString = "Data Source=/data/index.db";
 builder.Services.AddDbContext<SortarrContext>(options =>
     options.UseSqlite(connectionString));
 
+// Register MediaFileScanner service
+builder.Services.AddScoped<MediaFileScanner>();
 
 var app = builder.Build();
 
@@ -28,6 +30,10 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SortarrContext>();
     db.Database.Migrate();
+
+    // Scan and compare media files with database
+    var scanner = scope.ServiceProvider.GetRequiredService<MediaFileScanner>();
+    scanner.ScanAndCompareAsync().Wait(); // Placeholder call
 }
 
 
