@@ -1,4 +1,14 @@
 using Sortarr.Web.Components;
+using Microsoft.EntityFrameworkCore;
+using Serilog;
+using Sortarr.Web.Data;
+
+
+// Configure Serilog
+Log.Logger = new LoggerConfiguration()
+    .MinimumLevel.Debug()
+    .WriteTo.Console()
+    .CreateLogger();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -6,7 +16,20 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+var connectionString = "Data Source=/data/index.db";
+builder.Services.AddDbContext<SortarrContext>(options =>
+    options.UseSqlite(connectionString));
+
+
 var app = builder.Build();
+
+// Ensure database is created and migrations are applied
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<SortarrContext>();
+    db.Database.Migrate();
+}
+
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

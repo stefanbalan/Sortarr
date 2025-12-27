@@ -41,15 +41,15 @@ public class SortarrContext : DbContext
         base.OnModelCreating(modelBuilder);
     }
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        var builder = new SqliteConnectionStringBuilder { DataSource = "data/index.db" };
-
-        optionsBuilder.UseSqlite(builder.ConnectionString);
-        // optionsBuilder.UseLoggerFactory(ConsoleLoggerFactory);
-
-        base.OnConfiguring(optionsBuilder);
-    }
+    // protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    // {
+    //     var builder = new SqliteConnectionStringBuilder { DataSource = "data/index.db" };
+    //
+    //     optionsBuilder.UseSqlite(builder.ConnectionString);
+    //     // optionsBuilder.UseLoggerFactory(ConsoleLoggerFactory);
+    //
+    //     base.OnConfiguring(optionsBuilder);
+    // }
 }
 public class Album
 {
