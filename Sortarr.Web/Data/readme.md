@@ -22,7 +22,7 @@ Data Source=(localdb)\col;Initial Catalog=CoL;Integrated Security=True;Connect T
 
 
 # EF tool migrations commands
-dotnet ef migrations add InitialCreate --project Sortarr.Web --startup-project CoL.Service
+dotnet ef migrations add InitialCreate --project Sortarr.Web --startup-project Sortarr.Web
 dotnet ef migrations add InitialCreate --project Sortarr.Web
 
 dotnet ef migrations add UpdateName --project CoL.DB --startup-project CoL.Service
