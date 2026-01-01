@@ -17,6 +17,32 @@ namespace Sortarr.Web.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.1");
 
+            modelBuilder.Entity("Sortarr.Web.Data.ActionLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ActionType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("MediaFileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MediaFileId");
+
+                    b.ToTable("ActionLogs");
+                });
+
             modelBuilder.Entity("Sortarr.Web.Data.Album", b =>
                 {
                     b.Property<int>("Id")
@@ -56,6 +82,9 @@ namespace Sortarr.Web.Migrations
                     b.Property<DateTime>("CreationTime")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Deleted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Hash")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -79,6 +108,15 @@ namespace Sortarr.Web.Migrations
                     b.HasIndex("Size");
 
                     b.ToTable("MediaFiles", (string)null);
+                });
+
+            modelBuilder.Entity("Sortarr.Web.Data.ActionLog", b =>
+                {
+                    b.HasOne("Sortarr.Web.Data.MediaFile", "MediaFile")
+                        .WithMany()
+                        .HasForeignKey("MediaFileId");
+
+                    b.Navigation("MediaFile");
                 });
 
             modelBuilder.Entity("Sortarr.Web.Data.MediaFile", b =>

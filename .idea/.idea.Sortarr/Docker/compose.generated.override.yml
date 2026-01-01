@@ -15,7 +15,7 @@ services:
     - "--mode=server"
     - "--frontend-port=57000"
     - "--backend-port=57200"
-    - "--roslyn-worker-port=57403"
+    - "--roslyn-worker-port=57400"
     - "--timeout=60"
     environment:
       ASPNETCORE_ENVIRONMENT: "Development"
@@ -25,16 +25,16 @@ services:
       RESHARPER_LOG_CONF: "/etc/opt/JetBrains/RiderDebuggerTools/backend-log.xml"
     image: "sortarr.web:dev"
     ports:
-    - "127.0.0.1:57003:57000"
-    - "127.0.0.1:57203:57200"
-    - "127.0.0.1:57403:57403"
+    - "127.0.0.1:57000:57000"
+    - "127.0.0.1:57200:57200"
+    - "127.0.0.1:57400:57400"
     volumes:
     - "D:\\code\\Sortarr\\Sortarr.Web:/app:rw"
     - "D:\\code\\Sortarr:/src:rw"
     - "C:\\Users\\stefa\\.nuget\\packages:/home/app/.nuget/packages"
-    - "C:\\Users\\stefa\\AppData\\Local\\JetBrains\\RiderRemoteDebugger\\2025.3.0.3\\\
+    - "C:\\Users\\stefa\\AppData\\Local\\JetBrains\\RiderRemoteDebugger\\2025.3.1\\\
       Linux64:/opt/JetBrains/RiderDebuggerTools"
     - "C:\\Users\\stefa\\AppData\\Local\\Programs\\Rider\\bin\\backend-log.xml:/etc/opt/JetBrains/RiderDebuggerTools/backend-log.xml"
     - "C:\\Users\\stefa\\AppData\\Local\\JetBrains\\Rider2025.3\\log\\DebuggerWorker\\\
-      JetBrains.Debugger.Worker.2025_12_27_16_28_09:/var/opt/JetBrains/RiderDebuggerTools:rw"
+      JetBrains.Debugger.Worker.2025_12_30_18_46_52:/var/opt/JetBrains/RiderDebuggerTools:rw"
     working_dir: "/app"

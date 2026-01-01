@@ -8,4 +8,4 @@
       - "8080:8080"
     volumes:
       - ./data:/data
-
+      - ./media:/media
