@@ -1,0 +1,49 @@
+@page "/"
+@using Sortarr.Web.Data
+@using Microsoft.EntityFrameworkCore
+@inject SortarrContext Db
+
+<PageTitle>Media Files by Album</PageTitle>
+
+<h1>Media Files Grouped by Album</h1>
+
+@if (groupedFiles == null)
+{
+    <p>Loading...</p>
+}
+else if (!groupedFiles.Any())
+{
+    <p>No media files found.</p>
+}
+else
+{
+    foreach (var group in groupedFiles)
+    {
+        <div class="album-group mb-4">
+            <h2>@group.Key.Path - @group.Key.Name</h2>
+            @if (!string.IsNullOrWhiteSpace(group.Key.Description))
+            {
+                <p>@group.Key.Description</p>
+            }
+            <ul>
+                @foreach (var file in group)
+                {
+                    <li>
+                        <strong>@file.Name</strong> - @file.Size bytes - @file.CreationTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+}
+
+@code {
+    private List<IGrouping<Album, MediaFile>>? groupedFiles;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Eager load Album navigation property
+        var files = await Db.Files.Include(f => f.Album).Where(f => !f.Deleted).ToListAsync();
+        groupedFiles = files.GroupBy(f => f.Album).ToList();
+    }
+}
