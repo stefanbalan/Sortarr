@@ -10,6 +10,12 @@ Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
     .CreateLogger();
 
+if (TimeZoneInfo.Local.Equals(TimeZoneInfo.Utc))
+{
+    Log.Warning("The application is running in UTC timezone. Please ensure the server timezone is correctly set to avoid time-related issues.");
+}
+
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.

@@ -1,6 +1,8 @@
 ﻿services:
   sortarr.web:
-    image: sortarr.web    
+    image: sortarr.web
+    environment:
+      - TZ=Europe/Bucharest
     build:
       context: .
       dockerfile: Sortarr.Web/Dockerfile

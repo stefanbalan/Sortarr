@@ -15,7 +15,7 @@ services:
     - "--mode=server"
     - "--frontend-port=57000"
     - "--backend-port=57200"
-    - "--roslyn-worker-port=57400"
+    - "--roslyn-worker-port=57406"
     - "--timeout=60"
     environment:
       ASPNETCORE_ENVIRONMENT: "Development"
@@ -25,9 +25,9 @@ services:
       RESHARPER_LOG_CONF: "/etc/opt/JetBrains/RiderDebuggerTools/backend-log.xml"
     image: "sortarr.web:dev"
     ports:
-    - "127.0.0.1:57000:57000"
-    - "127.0.0.1:57200:57200"
-    - "127.0.0.1:57400:57400"
+    - "127.0.0.1:56562:57000"
+    - "127.0.0.1:57206:57200"
+    - "127.0.0.1:57406:57406"
     volumes:
     - "D:\\code\\Sortarr\\Sortarr.Web:/app:rw"
     - "D:\\code\\Sortarr:/src:rw"
@@ -36,5 +36,5 @@ services:
       Linux64:/opt/JetBrains/RiderDebuggerTools"
     - "C:\\Users\\stefa\\AppData\\Local\\Programs\\Rider\\bin\\backend-log.xml:/etc/opt/JetBrains/RiderDebuggerTools/backend-log.xml"
     - "C:\\Users\\stefa\\AppData\\Local\\JetBrains\\Rider2025.3\\log\\DebuggerWorker\\\
-      JetBrains.Debugger.Worker.2025_12_30_18_46_52:/var/opt/JetBrains/RiderDebuggerTools:rw"
+      JetBrains.Debugger.Worker.2026_1_03_10_14_03:/var/opt/JetBrains/RiderDebuggerTools:rw"
     working_dir: "/app"

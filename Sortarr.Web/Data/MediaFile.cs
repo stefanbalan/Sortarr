@@ -40,7 +40,7 @@ public class MediaFile : IEquatable<MediaFile>
         {
             Name = fileInfo.Name,
             Size = fileInfo.Length,
-            CreationTime = fileInfo.CreationTimeUtc,
+            CreationTime = fileInfo.CreationTime,
             Hash = hashString,
             AlbumId = album.Id,
             Album = album
