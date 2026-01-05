@@ -2,7 +2,7 @@ using FastHashes;
 
 namespace Sortarr.Web.Data;
 
-public class MediaFile : IEquatable<MediaFile>
+public sealed class MediaFile : IEquatable<MediaFile>
 {
     public int Id { get; set; }
     public int AlbumId { get; set; }
@@ -35,7 +35,7 @@ public class MediaFile : IEquatable<MediaFile>
 
     public static async ValueTask<MediaFile> FromFileAsync(FileInfo fileInfo, Album album, string? fileHash = null)
     {
-        var hashString = fileHash ?? await GetFileHashAsync(fileInfo);
+        var hashString = fileHash ?? await MetadataProvider.GetFileHashAsync(fileInfo);
         return new MediaFile
         {
             Name = fileInfo.Name,
@@ -45,21 +45,5 @@ public class MediaFile : IEquatable<MediaFile>
             AlbumId = album.Id,
             Album = album
         };
-    }
-
-    public static async Task<string> GetFileHashAsync(FileInfo fileInfo)
-    {
-        const int hashLength = 131072; // 128 KB
-        byte[] buffer = new byte[hashLength];
-        int bytesRead = 0;
-        await using (var stream = fileInfo.OpenRead())
-        {
-            bytesRead = await stream.ReadAsync(buffer, 0, hashLength);
-        }
-
-        var hasher = new MurmurHash64();
-        var hashBytes = hasher.ComputeHash(buffer, 0, bytesRead);
-        var hashString = BitConverter.ToString(hashBytes).Replace("-", string.Empty);
-        return hashString;
     }
 }

@@ -72,7 +72,7 @@ public class MediaFileScanner
         foreach (var fileInfo in possiblyNewFiles)
         {
             // try to find if hash exists
-            var hash = await MediaFile.GetFileHashAsync(fileInfo);
+            var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
             // in same album
             var existing = filesInDb.FirstOrDefault(fdb => fdb.Hash == hash && fdb.Size == fileInfo.Length);
 
