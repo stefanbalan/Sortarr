@@ -19,5 +19,20 @@ public class MetadataProvider
         var hashString = BitConverter.ToString(hashBytes).Replace("-", string.Empty);
         return hashString;
     }
-}
 
+    public static Album GetAutoDestinationAlbum(DateTime creationDate, SortarrContext context)
+    {
+        var path = $"{creationDate:yyyy/MM}";
+        var album = context.Albums.FirstOrDefault(a => a.Path == path);
+        if (album != null)
+            return album;
+        // Create a new Album instance (not added to context)
+        return new Album
+        {
+            Name = creationDate.ToString("yyyy-MM"),
+            Path = path,
+            UserCreated = false,
+            Description = $"Auto-generated album for {creationDate:yyyy-MM}"
+        };
+    }
+}
