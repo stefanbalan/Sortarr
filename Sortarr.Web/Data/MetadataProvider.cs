@@ -26,13 +26,14 @@ public class MetadataProvider
         var album = context.Albums.FirstOrDefault(a => a.Path == path);
         if (album != null)
             return album;
-        // Create a new Album instance (not added to context)
-        return new Album
+        var autoDestinationAlbum = new Album
         {
             Name = creationDate.ToString("yyyy-MM"),
             Path = path,
             UserCreated = false,
             Description = $"Auto-generated album for {creationDate:yyyy-MM}"
         };
+        context.Albums.Add(autoDestinationAlbum);
+        return autoDestinationAlbum;
     }
 }
