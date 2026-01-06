@@ -12,6 +12,7 @@ public sealed class MediaFile : IEquatable<MediaFile>
     public DateTime CreationTime { get; set; }
     public required string Hash { get; set; }
     public bool Deleted { get; set; }
+    public string? SourcePath { get; set; }
 
     public bool Equals(MediaFile? other)
     {

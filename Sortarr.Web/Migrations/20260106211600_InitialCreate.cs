@@ -38,7 +38,8 @@ namespace Sortarr.Web.Migrations
                     Size = table.Column<long>(type: "INTEGER", nullable: false),
                     CreationTime = table.Column<DateTime>(type: "TEXT", nullable: false),
                     Hash = table.Column<string>(type: "TEXT", nullable: false),
-                    Deleted = table.Column<bool>(type: "INTEGER", nullable: false)
+                    Deleted = table.Column<bool>(type: "INTEGER", nullable: false),
+                    SourcePath = table.Column<string>(type: "TEXT", maxLength: 512, nullable: true)
                 },
                 constraints: table =>
                 {

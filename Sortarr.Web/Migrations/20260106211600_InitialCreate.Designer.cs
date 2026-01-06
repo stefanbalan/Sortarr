@@ -11,7 +11,7 @@ using Sortarr.Web.Data;
 namespace Sortarr.Web.Migrations
 {
     [DbContext(typeof(SortarrContext))]
-    [Migration("20260101193611_InitialCreate")]
+    [Migration("20260106211600_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -99,6 +99,10 @@ namespace Sortarr.Web.Migrations
 
                     b.Property<long>("Size")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourcePath")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 

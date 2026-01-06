@@ -29,6 +29,8 @@ public class SortarrContext(DbContextOptions<SortarrContext> options) : DbContex
 
         modelBuilder.Entity<MediaFile>().HasIndex(f => f.Size);
         modelBuilder.Entity<MediaFile>().HasIndex(f => f.Hash);
+        
+        modelBuilder.Entity<MediaFile>().Property(f => f.SourcePath).HasMaxLength(512);
 
         // Album
         modelBuilder.Entity<Album>()
