@@ -146,4 +146,51 @@ public class MediaFileScanner
 
         await _context.SaveChangesAsync();
     }
+
+    public async Task<List<MediaFile>> IndexNewDirectoryAsync(DirectoryInfo dirInfo)
+    {
+        var duplicates = new List<MediaFile>();
+
+        if (!dirInfo.Exists)
+            return duplicates;
+
+        // Use the topmost directory name as album name
+        var albumName = dirInfo.Name;
+        var albumPath = albumName; // relative to /media
+        var mediaRoot = _mediaPath;
+        var album = await _context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
+        if (album == null)
+        {
+            album = new Album { Name = albumName, Path = albumPath };
+            _context.Albums.Add(album);
+            await _context.SaveChangesAsync();
+        }
+
+        // Recursively enumerate all files
+        var files = dirInfo.EnumerateFiles("*", SearchOption.AllDirectories);
+        foreach (var fileInfo in files)
+        {
+            var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
+            var existing = await _context.Files.Include(f => f.Album).FirstOrDefaultAsync(f => f.Hash == hash && f.Size == fileInfo.Length);
+            if (existing != null)
+            {
+                duplicates.Add(existing);
+                continue;
+            }
+
+            // Move file to /media/{albumName}/
+            var destDir = Path.Combine(mediaRoot, albumName);
+            if (!Directory.Exists(destDir))
+                Directory.CreateDirectory(destDir);
+            var destPath = Path.Combine(destDir, fileInfo.Name);
+            File.Move(fileInfo.FullName, destPath);
+
+            // Create MediaFile and set SourcePath
+            var mediaFile = await MediaFile.FromFileAsync(new FileInfo(destPath), album, hash);
+            mediaFile.SourcePath = fileInfo.FullName;
+            _context.Files.Add(mediaFile);
+        }
+        await _context.SaveChangesAsync();
+        return duplicates;
+    }
 }
