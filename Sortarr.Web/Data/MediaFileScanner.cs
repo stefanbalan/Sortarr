@@ -170,6 +170,7 @@ public class MediaFileScanner
         var files = dirInfo.EnumerateFiles("*", SearchOption.AllDirectories);
         foreach (var fileInfo in files)
         {
+            // Compute hash using MetadataProvider
             var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
             var existing = await _context.Files.Include(f => f.Album).FirstOrDefaultAsync(f => f.Hash == hash && f.Size == fileInfo.Length);
             if (existing != null)

@@ -8,7 +8,7 @@ public class MetadataProvider
     {
         const int hashLength = 131072; // 128 KB
         byte[] buffer = new byte[hashLength];
-        int bytesRead = 0;
+        int bytesRead;
         await using (var stream = fileInfo.OpenRead())
         {
             bytesRead = await stream.ReadAsync(buffer, 0, hashLength);

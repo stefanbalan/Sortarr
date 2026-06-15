@@ -35,7 +35,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SortarrContext>();
-    db.Database.Migrate();
+    await db.Database.MigrateAsync();
 
     // Scan and compare media files with database
     var scanner = scope.ServiceProvider.GetRequiredService<MediaFileScanner>();
