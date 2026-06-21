@@ -2,16 +2,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Sortarr.Web.Data;
 
-public class MediaFileScanner
+public class MediaFileScanner(SortarrContext context, IConfiguration configuration)
 {
-    private readonly SortarrContext _context;
-    private readonly string _mediaPath;
-
-    public MediaFileScanner(SortarrContext context, IConfiguration configuration)
-    {
-        _context = context;
-        _mediaPath = configuration["Media:Path"] ?? "/media";
-    }
+    private readonly string _mediaPath = configuration["Media:Path"] ?? "/media";
 
     public async Task ScanAndCompareAsync()
     {
@@ -36,7 +29,7 @@ public class MediaFileScanner
 
 
         var albumPath = Path.GetRelativePath(_mediaPath, directoryInfo.FullName);
-        var album = await _context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
+        var album = await context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
 
         if (album is null)
         {
@@ -45,13 +38,13 @@ public class MediaFileScanner
                 Name = directoryInfo.Name,
                 Path = albumPath
             };
-            _context.Albums.Add(album);
+            context.Albums.Add(album);
             possiblyNewFiles = filesOnDisk;
         }
         else
         {
             // Get all files in the database
-            filesInDb = await _context.Files
+            filesInDb = await context.Files
                 .Include(mediaFile => mediaFile.Album)
                 .Where(f => f.AlbumId == album.Id).ToListAsync();
 
@@ -83,7 +76,7 @@ public class MediaFileScanner
             }
             else
             {
-                existing = await _context.Files.Include(mediaFile => mediaFile.Album).FirstOrDefaultAsync(fdb => fdb.Hash == hash && fdb.Size == fileInfo.Length);
+                existing = await context.Files.Include(mediaFile => mediaFile.Album).FirstOrDefaultAsync(fdb => fdb.Hash == hash && fdb.Size == fileInfo.Length);
             }
 
             if (existing is not null)
@@ -104,7 +97,7 @@ public class MediaFileScanner
                     existing.Album = album;
                 }
 
-                _context.ActionLogs.Add(new ActionLog(ActionType.FileMoved)
+                context.ActionLogs.Add(new ActionLog(ActionType.FileMoved)
                 {
                     MediaFileId = existing.Id,
                     ActionType = ActionType.FileMoved,
@@ -116,8 +109,8 @@ public class MediaFileScanner
             {
                 // not found by hash, truly a new file
                 var newMediaFile = await MediaFile.FromFileAsync(fileInfo, album, hash);
-                _context.Files.Add(newMediaFile);
-                _context.ActionLogs.Add(new ActionLog(ActionType.FileAdded)
+                context.Files.Add(newMediaFile);
+                context.ActionLogs.Add(new ActionLog(ActionType.FileAdded)
                 {
                     MediaFile = newMediaFile,
                     // MediaFileId = newMediaFile.Id,
@@ -134,17 +127,17 @@ public class MediaFileScanner
             if (!File.Exists(filePathOnDisk))
             {
                 file.Deleted = true;
-                _context.ActionLogs.Add(new ActionLog(ActionType.FileMissing)
+                context.ActionLogs.Add(new ActionLog(ActionType.FileMissing)
                 {
                     MediaFileId = file.Id,
                     Description = $"name='{file.Name}', album='{album.Path}'",
                     Timestamp = DateTime.Now
                 });
-                _context.Files.Update(file);
+                context.Files.Update(file);
             }
         }
 
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
     }
 
     public async Task<List<MediaFile>> IndexNewDirectoryAsync(DirectoryInfo dirInfo)
@@ -158,12 +151,12 @@ public class MediaFileScanner
         var albumName = dirInfo.Name;
         var albumPath = albumName; // relative to /media
         var mediaRoot = _mediaPath;
-        var album = await _context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
+        var album = await context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
         if (album == null)
         {
             album = new Album { Name = albumName, Path = albumPath };
-            _context.Albums.Add(album);
-            await _context.SaveChangesAsync();
+            context.Albums.Add(album);
+            await context.SaveChangesAsync();
         }
 
         // Recursively enumerate all files
@@ -172,7 +165,7 @@ public class MediaFileScanner
         {
             // Compute hash using MetadataProvider
             var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
-            var existing = await _context.Files.Include(f => f.Album).FirstOrDefaultAsync(f => f.Hash == hash && f.Size == fileInfo.Length);
+            var existing = await context.Files.Include(f => f.Album).FirstOrDefaultAsync(f => f.Hash == hash && f.Size == fileInfo.Length);
             if (existing != null)
             {
                 duplicates.Add(existing);
@@ -189,9 +182,9 @@ public class MediaFileScanner
             // Create MediaFile and set SourcePath
             var mediaFile = await MediaFile.FromFileAsync(new FileInfo(destPath), album, hash);
             mediaFile.SourcePath = fileInfo.FullName;
-            _context.Files.Add(mediaFile);
+            context.Files.Add(mediaFile);
         }
-        await _context.SaveChangesAsync();
+        await context.SaveChangesAsync();
         return duplicates;
     }
 }
