@@ -1,6 +1,8 @@
 @page "/"
 @using Sortarr.Web.Data
 @using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Forms
+@using System.ComponentModel.DataAnnotations
 @inject SortarrContext Db
 
 <PageTitle>Media Files by Album</PageTitle>
@@ -47,15 +49,18 @@ else
                 <button type="button" class="btn-close" aria-label="Close" @onclick="CloseNewFolderModal"></button>
             </div>
             <div class="modal-body">
-                <div>
-                    <label for="folderPath">Folder Path:</label>
-                    <InputText id="folderPath" @bind-Value="newFolderPath" class="form-control" />
-                    <ValidationMessage For="@(() => newFolderPath)" />
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn btn-secondary" @onclick="CloseNewFolderModal">Cancel</button>
-                <button class="btn btn-primary" @onclick="CreateNewFolder">Create Folder</button>
+                <EditForm Model="newFolderFormModel" OnValidSubmit="@CreateNewFolder">
+                    <DataAnnotationsValidator />
+                    <div>
+                        <label for="folderPath">Folder Path:</label>
+                        <InputText id="folderPath" @bind-Value="newFolderFormModel.FolderPath" class="form-control" />
+                        <ValidationMessage For="@(() => newFolderFormModel.FolderPath)" />
+                    </div>
+                    <div class="modal-footer mt-3">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseNewFolderModal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Create Folder</button>
+                    </div>
+                </EditForm>
             </div>
         </div>
     </div>
@@ -72,9 +77,16 @@ else
 }
 
 @code {
+    private class NewFolderFormModel
+    {
+        [Required(ErrorMessage = "Folder path is required.")]
+        [StringLength(500, ErrorMessage = "Folder path must not exceed 500 characters.")]
+        public string FolderPath { get; set; } = string.Empty;
+    }
+
     private List<IGrouping<Album, MediaFile>>? groupedFiles;
     private bool isNewFolderModalOpen = false;
-    private string newFolderPath = string.Empty;
+    private NewFolderFormModel newFolderFormModel = new();
     private string? errorMessage;
     private string? successMessage;
 
@@ -93,21 +105,21 @@ else
     private void CloseNewFolderModal()
     {
         isNewFolderModalOpen = false;
-        newFolderPath = string.Empty;
+        newFolderFormModel = new();
         errorMessage = null;
         successMessage = null;
     }
 
     private async Task CreateNewFolder()
     {
-        if (string.IsNullOrWhiteSpace(newFolderPath))
+        if (string.IsNullOrWhiteSpace(newFolderFormModel.FolderPath))
         {
             errorMessage = "Folder path cannot be empty.";
             return;
         }
 
         // Check for duplicates
-        var existingFolder = await Db.Albums.FirstOrDefaultAsync(a => a.Path == newFolderPath);
+        var existingFolder = await Db.Albums.FirstOrDefaultAsync(a => a.Path == newFolderFormModel.FolderPath);
         if (existingFolder != null)
         {
             errorMessage = "A folder with this path already exists.";
@@ -117,13 +129,14 @@ else
         try
         {
             // Create and save the new folder
-            var album = new Album { Path = newFolderPath, Name = System.IO.Path.GetFileName(newFolderPath) };
+            var album = new Album { Path = newFolderFormModel.FolderPath, Name = System.IO.Path.GetFileName(newFolderFormModel.FolderPath) };
             Db.Albums.Add(album);
             await Db.SaveChangesAsync();
 
             successMessage = "Folder created successfully.";
             // Optionally, re-fetch the data to update the UI
             await OnInitializedAsync();
+            CloseNewFolderModal();
         }
         catch (Exception ex)
         {
