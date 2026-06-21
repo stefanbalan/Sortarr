@@ -22,7 +22,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-var connectionString = "Data Source=/data/index.db";
+var dbPath = Path.Combine(builder.Environment.ContentRootPath, "../data", "index.db");
+Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+var connectionString = $"Data Source={dbPath}";
+
 builder.Services.AddDbContext<SortarrContext>(options =>
     options.UseSqlite(connectionString));
 
