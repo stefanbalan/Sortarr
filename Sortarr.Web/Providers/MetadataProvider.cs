@@ -1,6 +1,7 @@
 using FastHashes;
+using Sortarr.Web.Data;
 
-namespace Sortarr.Web.Data;
+namespace Sortarr.Web.Providers;
 
 public class MetadataProvider
 {

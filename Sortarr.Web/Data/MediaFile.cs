@@ -1,4 +1,5 @@
 using FastHashes;
+using Sortarr.Web.Providers;
 
 namespace Sortarr.Web.Data;
 
