@@ -1,9 +1,11 @@
 @page "/"
+@rendermode InteractiveServer
 @using Sortarr.Web.Data
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.AspNetCore.Components.Forms
 @using System.ComponentModel.DataAnnotations
 @inject SortarrContext Db
+@inject MediaFileScanner Scanner
 
 <PageTitle>Media Files by Album</PageTitle>
 
@@ -118,23 +120,19 @@ else
             return;
         }
 
-        // Check for duplicates
-        var existingFolder = await Db.Albums.FirstOrDefaultAsync(a => a.Path == newFolderFormModel.FolderPath);
-        if (existingFolder != null)
+        var sourceDirectory = new DirectoryInfo(newFolderFormModel.FolderPath);
+        if (!sourceDirectory.Exists)
         {
-            errorMessage = "A folder with this path already exists.";
+            errorMessage = "The folder path does not exist.";
             return;
         }
 
         try
         {
-            // Create and save the new folder
-            var album = new Album { Path = newFolderFormModel.FolderPath, Name = System.IO.Path.GetFileName(newFolderFormModel.FolderPath) };
-            Db.Albums.Add(album);
-            await Db.SaveChangesAsync();
-
-            successMessage = "Folder created successfully.";
-            // Optionally, re-fetch the data to update the UI
+            var duplicates = await Scanner.IndexNewDirectoryAsync(sourceDirectory);
+            successMessage = duplicates.Count == 0
+                ? "Folder indexed successfully."
+                : $"Folder indexed successfully. Skipped {duplicates.Count} duplicate file(s).";
             await OnInitializedAsync();
             CloseNewFolderModal();
         }

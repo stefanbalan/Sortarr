@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sortarr.Web.Providers;
+using FileSystemLinks;
 
 namespace Sortarr.Web.Data;
 
@@ -177,8 +178,10 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
             var destDir = Path.Combine(mediaRoot, albumName);
             if (!Directory.Exists(destDir))
                 Directory.CreateDirectory(destDir);
-            var destPath = Path.Combine(destDir, fileInfo.Name);
-            File.Move(fileInfo.FullName, destPath);
+            var destPath = GetUniqueDestinationPath(destDir, fileInfo.Name);
+
+            if (!Path.GetFullPath(destPath).Equals(Path.GetFullPath(fileInfo.FullName), StringComparison.Ordinal))
+                FileSystemLink.CreateHardLink(destPath, fileInfo.FullName);
 
             // Create MediaFile and set SourcePath
             var mediaFile = await MediaFile.FromFileAsync(new FileInfo(destPath), album, hash);
@@ -187,5 +190,22 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         }
         await context.SaveChangesAsync();
         return duplicates;
+    }
+
+    private static string GetUniqueDestinationPath(string directory, string fileName)
+    {
+        var destination = Path.Combine(directory, fileName);
+        if (!File.Exists(destination))
+            return destination;
+
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        var suffix = 1;
+        do
+        {
+            destination = Path.Combine(directory, $"{name} ({suffix++}){extension}");
+        } while (File.Exists(destination));
+
+        return destination;
     }
 }

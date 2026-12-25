@@ -20,7 +20,7 @@ public class MetadataProvider
             bytesRead = await stream.ReadAsync(buffer, 0, hashLength);
         }
 
-        var hasher = new MurmurHash64();
+        var hasher = new MurmurHash128();
         var hashBytes = hasher.ComputeHash(buffer, 0, bytesRead);
         var hashString = BitConverter.ToString(hashBytes).Replace("-", string.Empty);
         return hashString;
