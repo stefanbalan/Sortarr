@@ -142,12 +142,13 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         await context.SaveChangesAsync();
     }
 
-    public async Task<List<MediaFile>> IndexNewDirectoryAsync(DirectoryInfo dirInfo)
+    public async Task IndexNewDirectoryAsync(
+        DirectoryInfo dirInfo,
+        MediaJob job,
+        CancellationToken cancellationToken)
     {
-        var duplicates = new List<MediaFile>();
-
         if (!dirInfo.Exists)
-            return duplicates;
+            throw new DirectoryNotFoundException($"Source directory does not exist: {dirInfo.FullName}");
 
         // Use the topmost directory name as album name
         var albumName = dirInfo.Name;
@@ -162,15 +163,21 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         }
 
         // Recursively enumerate all files
-        var files = dirInfo.EnumerateFiles("*", SearchOption.AllDirectories);
+        var files = dirInfo.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
+        job.TotalFiles = files.Count;
+        await context.SaveChangesAsync(cancellationToken);
+
         foreach (var fileInfo in files)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // Compute hash using MetadataProvider
             var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
             var existing = await context.Files.Include(f => f.Album).FirstOrDefaultAsync(f => f.Hash == hash && f.Size == fileInfo.Length);
             if (existing != null)
             {
-                duplicates.Add(existing);
+                job.DuplicatesSkipped++;
+                job.FilesProcessed++;
+                await context.SaveChangesAsync(cancellationToken);
                 continue;
             }
 
@@ -182,23 +189,18 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
 
             if (!Path.GetFullPath(destPath).Equals(Path.GetFullPath(fileInfo.FullName), StringComparison.Ordinal))
             {
-                try
-                {
-                    FileSystemLink.CreateHardLink(destPath, fileInfo.FullName);
-                }
-                catch (Exception ex)
-                {
-                }
+                FileSystemLink.CreateHardLink(destPath, fileInfo.FullName);
             }
 
             // Create MediaFile and set SourcePath
             var mediaFile = await MediaFile.FromFileAsync(new FileInfo(destPath), album, hash);
             mediaFile.SourcePath = fileInfo.FullName;
             context.Files.Add(mediaFile);
+            job.FilesProcessed++;
+            await context.SaveChangesAsync(cancellationToken);
         }
 
-        await context.SaveChangesAsync();
-        return duplicates;
+        await context.SaveChangesAsync(cancellationToken);
     }
 
     private static string GetUniqueDestinationPath(string directory, string fileName)

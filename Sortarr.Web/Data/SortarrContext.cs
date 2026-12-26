@@ -14,6 +14,7 @@ public class SortarrContext(DbContextOptions<SortarrContext> options) : DbContex
     public DbSet<Album> Albums { get; set; }
     public DbSet<MediaFile> Files { get; set; }
     public DbSet<ActionLog> ActionLogs { get; set; }
+    public DbSet<MediaJob> MediaJobs { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -31,6 +32,11 @@ public class SortarrContext(DbContextOptions<SortarrContext> options) : DbContex
         modelBuilder.Entity<MediaFile>().HasIndex(f => f.Hash);
         
         modelBuilder.Entity<MediaFile>().Property(f => f.SourcePath).HasMaxLength(512);
+
+        modelBuilder.Entity<MediaJob>()
+            .ToTable("MediaJobs")
+            .HasKey(job => job.Id);
+        modelBuilder.Entity<MediaJob>().HasIndex(job => job.Status);
 
         // Album
         modelBuilder.Entity<Album>()

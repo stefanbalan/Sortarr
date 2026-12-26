@@ -2,6 +2,7 @@ using Sortarr.Web.Components;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Sortarr.Web.Data;
+using Sortarr.Web;
 
 
 // Configure Serilog
@@ -22,15 +23,18 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
+builder.Configuration["Media:Path"] ??= Path.GetFullPath(
+    Path.Combine(builder.Environment.ContentRootPath, "../media"));
+
 var dbPath = Path.Combine(builder.Environment.ContentRootPath, "../data", "index.db");
 Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
 var connectionString = $"Data Source={dbPath}";
 
-builder.Services.AddDbContext<SortarrContext>(options =>
+builder.Services.AddDbContextFactory<SortarrContext>(options =>
     options.UseSqlite(connectionString));
 
-// Register MediaFileScanner service
 builder.Services.AddScoped<MediaFileScanner>();
+builder.Services.AddHostedService<MediaJobWorker>();
 
 var app = builder.Build();
 
@@ -39,10 +43,6 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SortarrContext>();
     await db.Database.MigrateAsync();
-
-    // Scan and compare media files with database
-    var scanner = scope.ServiceProvider.GetRequiredService<MediaFileScanner>();
-    scanner.ScanAndCompareAsync().Wait(); // Placeholder call
 }
 
 

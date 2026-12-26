@@ -1,15 +1,37 @@
 @page "/"
 @rendermode InteractiveServer
+@implements IAsyncDisposable
 @using Sortarr.Web.Data
 @using Microsoft.EntityFrameworkCore
 @using Microsoft.AspNetCore.Components.Forms
 @using System.ComponentModel.DataAnnotations
-@inject SortarrContext Db
-@inject MediaFileScanner Scanner
+@inject IDbContextFactory<SortarrContext> DbFactory
 
 <PageTitle>Media Files by Album</PageTitle>
 
 <h1>Media Files Grouped by Album</h1>
+
+<h2>Import jobs</h2>
+@if (jobs.Count == 0)
+{
+    <p>No import jobs yet.</p>
+}
+else
+{
+    <ul>
+        @foreach (var job in jobs)
+        {
+            <li>
+                @job.SourcePath — @job.Status (@job.FilesProcessed/@job.TotalFiles files,
+                @job.DuplicatesSkipped duplicates skipped)
+                @if (!string.IsNullOrWhiteSpace(job.Error))
+                {
+                    <span class="text-danger"> — @job.Error</span>
+                }
+            </li>
+        }
+    </ul>
+}
 
 @if (groupedFiles == null)
 {
@@ -87,16 +109,18 @@ else
     }
 
     private List<IGrouping<Album, MediaFile>>? groupedFiles;
+    private List<MediaJob> jobs = [];
     private bool isNewFolderModalOpen = false;
     private NewFolderFormModel newFolderFormModel = new();
     private string? errorMessage;
     private string? successMessage;
+    private readonly CancellationTokenSource refreshCancellation = new();
+    private Task? refreshTask;
 
     protected override async Task OnInitializedAsync()
     {
-        // Eager load Album navigation property
-        var files = await Db.Files.Include(f => f.Album).Where(f => !f.Deleted).ToListAsync();
-        groupedFiles = files.GroupBy(f => f.Album).ToList();
+        await RefreshDataAsync();
+        refreshTask = RefreshJobsPeriodicallyAsync(refreshCancellation.Token);
     }
 
     private void OpenNewFolderModal()
@@ -129,16 +153,94 @@ else
 
         try
         {
-            var duplicates = await Scanner.IndexNewDirectoryAsync(sourceDirectory);
-            successMessage = duplicates.Count == 0
-                ? "Folder indexed successfully."
-                : $"Folder indexed successfully. Skipped {duplicates.Count} duplicate file(s).";
-            await OnInitializedAsync();
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.MediaJobs.Add(new MediaJob { SourcePath = sourceDirectory.FullName });
+            await db.SaveChangesAsync();
+            await RefreshDataAsync();
             CloseNewFolderModal();
+            successMessage = "Folder import queued.";
         }
         catch (Exception ex)
         {
             errorMessage = $"Error creating folder: {ex.Message}";
         }
+    }
+
+    private async Task RefreshDataAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var files = await db.Files.Include(file => file.Album).Where(file => !file.Deleted).ToListAsync();
+        groupedFiles = files.GroupBy(file => file.Album).ToList();
+        jobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt).Take(10).ToListAsync();
+    }
+
+    private async Task RefreshJobsPeriodicallyAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                var completedJobIds = new HashSet<int>();
+                await InvokeAsync(() =>
+                {
+                    completedJobIds = jobs
+                        .Where(job => job.Status is MediaJob.Completed or MediaJob.Failed)
+                        .Select(job => job.Id)
+                        .ToHashSet();
+                });
+
+                await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
+                var refreshedJobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt)
+                    .Take(10)
+                    .ToListAsync(cancellationToken);
+                List<IGrouping<Album, MediaFile>>? refreshedGroups = null;
+                if (refreshedJobs.Any(job =>
+                        (job.Status is MediaJob.Completed or MediaJob.Failed) &&
+                        !completedJobIds.Contains(job.Id)))
+                {
+                    var files = await db.Files.Include(file => file.Album)
+                        .Where(file => !file.Deleted)
+                        .ToListAsync(cancellationToken);
+                    refreshedGroups = files.GroupBy(file => file.Album).ToList();
+                }
+
+                await InvokeAsync(() =>
+                {
+                    jobs = refreshedJobs;
+                    if (refreshedGroups is not null)
+                        groupedFiles = refreshedGroups;
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            await InvokeAsync(() =>
+            {
+                errorMessage = $"Error refreshing import status: {exception.Message}";
+                StateHasChanged();
+            });
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await refreshCancellation.CancelAsync();
+        if (refreshTask is not null)
+        {
+            try
+            {
+                await refreshTask;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        refreshCancellation.Dispose();
     }
 }
