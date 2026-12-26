@@ -6,7 +6,7 @@ namespace Sortarr.Web.Data;
 
 public class MediaFileScanner(SortarrContext context, IConfiguration configuration)
 {
-    private readonly string _mediaPath = configuration["Media:Path"] ?? "/media";
+    private readonly string _mediaPath = configuration["Media:Path"] ?? "media";
 
     public async Task ScanAndCompareAsync()
     {
@@ -181,13 +181,22 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
             var destPath = GetUniqueDestinationPath(destDir, fileInfo.Name);
 
             if (!Path.GetFullPath(destPath).Equals(Path.GetFullPath(fileInfo.FullName), StringComparison.Ordinal))
-                FileSystemLink.CreateHardLink(destPath, fileInfo.FullName);
+            {
+                try
+                {
+                    FileSystemLink.CreateHardLink(destPath, fileInfo.FullName);
+                }
+                catch (Exception ex)
+                {
+                }
+            }
 
             // Create MediaFile and set SourcePath
             var mediaFile = await MediaFile.FromFileAsync(new FileInfo(destPath), album, hash);
             mediaFile.SourcePath = fileInfo.FullName;
             context.Files.Add(mediaFile);
         }
+
         await context.SaveChangesAsync();
         return duplicates;
     }
