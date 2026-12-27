@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sortarr.Web.Providers;
 using FileSystemLinks;
+using System.ComponentModel;
 
 namespace Sortarr.Web.Data;
 
@@ -154,6 +155,7 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         var albumName = dirInfo.Name;
         var albumPath = albumName; // relative to /media
         var mediaRoot = _mediaPath;
+        var useHardLinks = AreLikelyOnSameVolume(dirInfo.FullName, mediaRoot);
         var album = await context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
         if (album == null)
         {
@@ -187,9 +189,29 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
                 Directory.CreateDirectory(destDir);
             var destPath = GetUniqueDestinationPath(destDir, fileInfo.Name);
 
-            if (!Path.GetFullPath(destPath).Equals(Path.GetFullPath(fileInfo.FullName), StringComparison.Ordinal))
+            var fullDestinationPath = Path.GetFullPath(destPath);
+            var fullSourcePath = Path.GetFullPath(fileInfo.FullName);
+            var pathComparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+
+            if (!fullDestinationPath.Equals(fullSourcePath, pathComparison))
             {
-                FileSystemLink.CreateHardLink(destPath, fileInfo.FullName);
+                if (useHardLinks)
+                {
+                    try
+                    {
+                        FileSystemLink.CreateHardLink(fullDestinationPath, fullSourcePath);
+                    }
+                    catch (Exception exception) when (exception is IOException or PlatformNotSupportedException or Win32Exception)
+                    {
+                        File.Copy(fullSourcePath, fullDestinationPath);
+                    }
+                }
+                else
+                {
+                    File.Copy(fullSourcePath, fullDestinationPath);
+                }
             }
 
             // Create MediaFile and set SourcePath
@@ -201,6 +223,41 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         }
 
         await context.SaveChangesAsync(cancellationToken);
+    }
+
+    private static bool AreLikelyOnSameVolume(string sourcePath, string destinationPath)
+    {
+        var fullSourcePath = Path.GetFullPath(sourcePath);
+        var fullDestinationPath = Path.GetFullPath(destinationPath);
+
+        if (OperatingSystem.IsWindows())
+        {
+            return string.Equals(
+                Path.GetPathRoot(fullSourcePath),
+                Path.GetPathRoot(fullDestinationPath),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        // shortcut: separate mounts of the same filesystem use copies, upgrade to device-ID comparison if that overhead matters.
+        var sourceMount = GetMountPoint(fullSourcePath);
+        var destinationMount = GetMountPoint(fullDestinationPath);
+        return sourceMount is not null && string.Equals(sourceMount, destinationMount, StringComparison.Ordinal);
+    }
+
+    private static string? GetMountPoint(string path)
+    {
+        return DriveInfo.GetDrives()
+            .Select(drive => Path.GetFullPath(drive.Name))
+            .Where(root =>
+            {
+                var relativePath = Path.GetRelativePath(root, path);
+                return relativePath == "." ||
+                       (!Path.IsPathRooted(relativePath) &&
+                        relativePath != ".." &&
+                        !relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+            })
+            .OrderByDescending(root => root.Length)
+            .FirstOrDefault();
     }
 
     private static string GetUniqueDestinationPath(string directory, string fileName)
