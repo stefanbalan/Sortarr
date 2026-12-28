@@ -1,11 +1,13 @@
 html, body {
     font-family: Inter, "Segoe UI", sans-serif;
-    background: #f4f7fb;
+    background: #f7f9f8;
     color: #172033;
 }
 
 :root {
-    --sortarr-primary: #2563eb;
+    --sortarr-primary: #1db6a4;
+    --sortarr-primary-hover: #159384;
+    --sortarr-primary-soft: #e4f7f4;
     --sortarr-border: #dfe6ef;
     --sortarr-muted: #667085;
 }
@@ -107,7 +109,7 @@ html, body {
     display: grid;
     place-items: center;
     border-radius: 999px;
-    background: #edf4ff;
+    background: var(--sortarr-primary-soft);
     color: var(--sortarr-primary);
     font-weight: 700;
 }
@@ -217,7 +219,7 @@ html, body {
     place-items: center;
     margin: 0 auto;
     border-radius: 12px;
-    background: #edf4ff;
+    background: var(--sortarr-primary-soft);
     color: var(--sortarr-primary);
     font-size: 1.25rem;
     font-weight: 800;
@@ -254,17 +256,23 @@ html, body {
 }
 
 a, .btn-link {
-    color: #006bb7;
+    color: var(--sortarr-primary-hover);
 }
 
 .btn-primary {
     color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    background-color: var(--sortarr-primary-hover);
+    border-color: var(--sortarr-primary-hover);
+}
+
+.btn-primary:hover,
+.btn-primary:active {
+    background-color: #117d72;
+    border-color: #117d72;
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem rgba(29, 182, 164, 0.45);
 }
 
 .content {
@@ -276,7 +284,7 @@ h1:focus {
 }
 
 .valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
+    outline: 1px solid var(--sortarr-primary);
 }
 
 .invalid {
