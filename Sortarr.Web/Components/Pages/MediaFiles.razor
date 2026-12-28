@@ -15,7 +15,10 @@
 
 @if (groupedFiles == null)
 {
-    <div class="loading-state">Loading media library...</div>
+    <div class="loading-state">
+        <LoadingSpinner Label="Loading media library" />
+        <span>Loading media library...</span>
+    </div>
 }
 else if (!groupedFiles.Any())
 {
