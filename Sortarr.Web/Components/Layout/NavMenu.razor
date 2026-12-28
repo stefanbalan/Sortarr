@@ -1,6 +1,14 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
+﻿<input id="sidebar-collapsed" type="checkbox" class="sidebar-collapse-toggle" />
+
+<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">Sortarr</a>
+        <a class="navbar-brand" href="" aria-label="Sortarr home">
+            <img class="brand-full" src="res/sortarr-logo.svg" alt="Sortarr" />
+            <img class="brand-icon" src="res/sortarr-icon.svg" alt="" />
+        </a>
+        <label class="sidebar-collapse-control" for="sidebar-collapsed" title="Collapse sidebar" aria-label="Toggle sidebar width">
+            <span aria-hidden="true">‹</span>
+        </label>
     </div>
 </div>
 
@@ -10,12 +18,14 @@
     <nav class="nav flex-column">
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Media
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span>
+                <span class="nav-label">Media</span>
             </NavLink>
         </div>
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="jobs">
-                <span class="bi bi-jobs-nav-menu" aria-hidden="true"></span> Jobs
+                <span class="bi bi-jobs-nav-menu" aria-hidden="true"></span>
+                <span class="nav-label">Jobs</span>
             </NavLink>
         </div>
     </nav>

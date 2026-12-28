@@ -57,12 +57,43 @@ main {
         height: 100vh;
         position: sticky;
         top: 0;
+        flex: 0 0 auto;
+        transition: width 180ms ease;
+    }
+
+    .sidebar:has(.sidebar-collapse-toggle:checked) {
+        width: 92px;
+    }
+
+    .sidebar:has(.sidebar-collapse-toggle:checked) ::deep .nav-item {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+    }
+
+    .sidebar:has(.sidebar-collapse-toggle:checked) ::deep .nav-link {
+        justify-content: center;
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .sidebar:has(.sidebar-collapse-toggle:checked) ::deep .bi {
+        margin-right: 0;
+    }
+
+    .sidebar:has(.sidebar-collapse-toggle:checked) ::deep .nav-label {
+        display: none;
     }
 
     .top-row {
         position: sticky;
         top: 0;
         z-index: 1;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .sidebar {
+            transition: none;
+        }
     }
 
     .top-row.auth ::deep a:first-child {
