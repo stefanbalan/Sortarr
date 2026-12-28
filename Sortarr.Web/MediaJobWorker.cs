@@ -3,7 +3,10 @@ using Sortarr.Web.Data;
 
 namespace Sortarr.Web;
 
-public sealed class MediaJobWorker(IServiceScopeFactory scopeFactory, ILogger<MediaJobWorker> logger) : BackgroundService
+public sealed class MediaJobWorker(
+    IServiceScopeFactory scopeFactory,
+    MediaJobExecutionControl executionControl,
+    ILogger<MediaJobWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -24,28 +27,41 @@ public sealed class MediaJobWorker(IServiceScopeFactory scopeFactory, ILogger<Me
                 continue;
             }
 
-            job.Status = MediaJob.Running;
-            await context.SaveChangesAsync(stoppingToken);
-
+            var jobCancellation = executionControl.Register(job.Id, stoppingToken);
             try
             {
+                job.Status = MediaJob.Running;
+                await context.SaveChangesAsync(stoppingToken);
+
                 var scanner = scope.ServiceProvider.GetRequiredService<MediaFileScanner>();
-                await scanner.IndexNewDirectoryAsync(new DirectoryInfo(job.SourcePath), job, stoppingToken);
-                job.Status = MediaJob.Completed;
+                await scanner.IndexNewDirectoryAsync(new DirectoryInfo(job.SourcePath), job, jobCancellation.Token);
+                await context.MediaJobs
+                    .Where(candidate => candidate.Id == job.Id && candidate.Status == MediaJob.Running)
+                    .ExecuteUpdateAsync(updates => updates
+                        .SetProperty(candidate => candidate.Status, MediaJob.Completed)
+                        .SetProperty(candidate => candidate.FinishedAt, DateTime.UtcNow), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 throw;
             }
+            catch (OperationCanceledException) when (jobCancellation.IsCancellationRequested)
+            {
+            }
             catch (Exception exception)
             {
-                job.Status = MediaJob.Failed;
-                job.Error = exception.Message;
+                await context.MediaJobs
+                    .Where(candidate => candidate.Id == job.Id && candidate.Status == MediaJob.Running)
+                    .ExecuteUpdateAsync(updates => updates
+                        .SetProperty(candidate => candidate.Status, MediaJob.Failed)
+                        .SetProperty(candidate => candidate.Error, exception.Message)
+                        .SetProperty(candidate => candidate.FinishedAt, DateTime.UtcNow), stoppingToken);
                 logger.LogError(exception, "Media import job {JobId} failed", job.Id);
             }
-
-            job.FinishedAt = DateTime.UtcNow;
-            await context.SaveChangesAsync(stoppingToken);
+            finally
+            {
+                executionControl.Unregister(job.Id, jobCancellation);
+            }
         }
     }
 

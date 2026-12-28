@@ -6,6 +6,7 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using System.ComponentModel.DataAnnotations
 @inject IDbContextFactory<SortarrContext> DbFactory
+@inject MediaJobExecutionControl JobExecutionControl
 
 <PageTitle>Media Files by Album</PageTitle>
 
@@ -27,6 +28,21 @@ else
                 @if (!string.IsNullOrWhiteSpace(job.Error))
                 {
                     <span class="text-danger"> — @job.Error</span>
+                }
+                @if (job.Status == MediaJob.Running)
+                {
+                    <button class="btn btn-warning btn-sm ms-2" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Running, MediaJob.Paused)">
+                        Pause
+                    </button>
+                }
+                else if (job.Status == MediaJob.Paused)
+                {
+                    <button class="btn btn-primary btn-sm ms-2" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Paused, MediaJob.Pending)">
+                        Continue
+                    </button>
+                    <button class="btn btn-danger btn-sm ms-1" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Paused, MediaJob.Cancelled, markFinished: true)">
+                        Cancel
+                    </button>
                 }
             </li>
         }
@@ -166,6 +182,30 @@ else
         }
     }
 
+    private async Task ChangeJobStatusAsync(int jobId, string expectedStatus, string newStatus, bool markFinished = false)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var query = db.MediaJobs.Where(job => job.Id == jobId && job.Status == expectedStatus);
+            var updated = markFinished
+                ? await query.ExecuteUpdateAsync(updates => updates
+                    .SetProperty(job => job.Status, newStatus)
+                    .SetProperty(job => job.FinishedAt, DateTime.UtcNow))
+                : await query.ExecuteUpdateAsync(updates => updates
+                    .SetProperty(job => job.Status, newStatus));
+
+            if (updated == 1 && newStatus == MediaJob.Paused)
+                JobExecutionControl.Pause(jobId);
+
+            jobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt).Take(10).ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error updating import job: {ex.Message}";
+        }
+    }
+
     private async Task RefreshDataAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
@@ -185,7 +225,7 @@ else
                 await InvokeAsync(() =>
                 {
                     completedJobIds = jobs
-                        .Where(job => job.Status is MediaJob.Completed or MediaJob.Failed)
+                        .Where(job => job.Status is MediaJob.Paused or MediaJob.Cancelled or MediaJob.Completed or MediaJob.Failed)
                         .Select(job => job.Id)
                         .ToHashSet();
                 });
@@ -196,7 +236,7 @@ else
                     .ToListAsync(cancellationToken);
                 List<IGrouping<Album, MediaFile>>? refreshedGroups = null;
                 if (refreshedJobs.Any(job =>
-                        (job.Status is MediaJob.Completed or MediaJob.Failed) &&
+                        (job.Status is MediaJob.Paused or MediaJob.Cancelled or MediaJob.Completed or MediaJob.Failed) &&
                         !completedJobIds.Contains(job.Id)))
                 {
                     var files = await db.Files.Include(file => file.Album)

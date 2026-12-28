@@ -148,6 +148,7 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         MediaJob job,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!dirInfo.Exists)
             throw new DirectoryNotFoundException($"Source directory does not exist: {dirInfo.FullName}");
 
@@ -161,7 +162,7 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
         {
             album = new Album { Name = albumName, Path = albumPath };
             context.Albums.Add(album);
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
 
         // Recursively enumerate all files

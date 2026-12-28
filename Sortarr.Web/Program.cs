@@ -34,6 +34,7 @@ builder.Services.AddDbContextFactory<SortarrContext>(options =>
     options.UseSqlite(connectionString));
 
 builder.Services.AddScoped<MediaFileScanner>();
+builder.Services.AddSingleton<MediaJobExecutionControl>();
 builder.Services.AddHostedService<MediaJobWorker>();
 
 var app = builder.Build();
