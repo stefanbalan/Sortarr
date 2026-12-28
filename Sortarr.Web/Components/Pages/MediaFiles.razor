@@ -1,286 +1,90 @@
 @page "/"
-@rendermode InteractiveServer
-@implements IAsyncDisposable
 @using Sortarr.Web.Data
 @using Microsoft.EntityFrameworkCore
-@using Microsoft.AspNetCore.Components.Forms
-@using System.ComponentModel.DataAnnotations
 @inject IDbContextFactory<SortarrContext> DbFactory
-@inject MediaJobExecutionControl JobExecutionControl
 
-<PageTitle>Media Files by Album</PageTitle>
+<PageTitle>Media Library</PageTitle>
 
-<h1>Media Files Grouped by Album</h1>
-
-<h2>Import jobs</h2>
-@if (jobs.Count == 0)
-{
-    <p>No import jobs yet.</p>
-}
-else
-{
-    <ul>
-        @foreach (var job in jobs)
-        {
-            <li>
-                @job.SourcePath — @job.Status (@job.FilesProcessed/@job.TotalFiles files,
-                @job.DuplicatesSkipped duplicates skipped)
-                @if (!string.IsNullOrWhiteSpace(job.Error))
-                {
-                    <span class="text-danger"> — @job.Error</span>
-                }
-                @if (job.Status == MediaJob.Running)
-                {
-                    <button class="btn btn-warning btn-sm ms-2" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Running, MediaJob.Paused)">
-                        Pause
-                    </button>
-                }
-                else if (job.Status == MediaJob.Paused)
-                {
-                    <button class="btn btn-primary btn-sm ms-2" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Paused, MediaJob.Pending)">
-                        Continue
-                    </button>
-                    <button class="btn btn-danger btn-sm ms-1" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Paused, MediaJob.Cancelled, markFinished: true)">
-                        Cancel
-                    </button>
-                }
-            </li>
-        }
-    </ul>
-}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">Library</p>
+        <h1>Media files</h1>
+    </div>
+    <a class="btn btn-primary" href="jobs">Manage jobs</a>
+</div>
 
 @if (groupedFiles == null)
 {
-    <p>Loading...</p>
+    <div class="loading-state">Loading media library...</div>
 }
 else if (!groupedFiles.Any())
 {
-    <p>No media files found.</p>
+    <div class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">M</div>
+        <h2>No media indexed yet</h2>
+        <p>Add a source folder from Jobs to start building your library.</p>
+        <a class="btn btn-primary" href="jobs">Go to Jobs</a>
+    </div>
 }
 else
 {
-    foreach (var group in groupedFiles)
-    {
-        <div class="album-group mb-4">
-            <h2>@group.Key.Path - @group.Key.Name</h2>
-            @if (!string.IsNullOrWhiteSpace(group.Key.Description))
-            {
-                <p>@group.Key.Description</p>
-            }
-            <ul>
-                @foreach (var file in group)
-                {
-                    <li>
-                        <strong>@file.Name</strong> - @file.Size bytes - @file.CreationTime.ToString("yyyy-MM-dd HH:mm:ss")
-                    </li>
-                }
-            </ul>
-        </div>
-    }
-}
-
-<button class="btn btn-primary" @onclick="OpenNewFolderModal">Add New Folder</button>
-
-<div class="modal fade @(isNewFolderModalOpen ? "show d-block" : "")" tabindex="-1" style="background:rgba(0,0,0,0.5);" role="dialog" aria-modal="true" aria-hidden="@(isNewFolderModalOpen ? "false" : "true")">
-    <div class="modal-dialog" role="document">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Add New Folder</h5>
-                <button type="button" class="btn-close" aria-label="Close" @onclick="CloseNewFolderModal"></button>
-            </div>
-            <div class="modal-body">
-                <EditForm Model="newFolderFormModel" OnValidSubmit="@CreateNewFolder">
-                    <DataAnnotationsValidator />
-                    <div>
-                        <label for="folderPath">Folder Path:</label>
-                        <InputText id="folderPath" @bind-Value="newFolderFormModel.FolderPath" class="form-control" />
-                        <ValidationMessage For="@(() => newFolderFormModel.FolderPath)" />
-                    </div>
-                    <div class="modal-footer mt-3">
-                        <button type="button" class="btn btn-secondary" @onclick="CloseNewFolderModal">Cancel</button>
-                        <button type="submit" class="btn btn-primary">Create Folder</button>
-                    </div>
-                </EditForm>
-            </div>
-        </div>
+    <div class="library-summary">
+        <span><strong>@groupedFiles.Count</strong> albums</span>
+        <span><strong>@groupedFiles.Sum(group => group.Count())</strong> files</span>
     </div>
-</div>
 
-@if (errorMessage != null)
-{
-    <div class="alert alert-danger">@errorMessage</div>
-}
-
-@if (successMessage != null)
-{
-    <div class="alert alert-success">@successMessage</div>
+    <div class="album-grid">
+        @foreach (var group in groupedFiles)
+        {
+            <section class="album-card">
+                <div class="album-card-header">
+                    <div>
+                        <p class="album-path">@group.Key.Path</p>
+                        <h2>@group.Key.Name</h2>
+                    </div>
+                    <span class="file-count">@group.Count()</span>
+                </div>
+                @if (!string.IsNullOrWhiteSpace(group.Key.Description))
+                {
+                    <p class="album-description">@group.Key.Description</p>
+                }
+                <div class="file-list">
+                    @foreach (var file in group.Take(8))
+                    {
+                        <div class="file-row">
+                            <span class="file-name">@file.Name</span>
+                            <span class="file-meta">@FormatSize(file.Size)</span>
+                        </div>
+                    }
+                    @if (group.Count() > 8)
+                    {
+                        <div class="file-row file-row-more">+@(group.Count() - 8) more files</div>
+                    }
+                </div>
+            </section>
+        }
+    </div>
 }
 
 @code {
-    private class NewFolderFormModel
-    {
-        [Required(ErrorMessage = "Folder path is required.")]
-        [StringLength(500, ErrorMessage = "Folder path must not exceed 500 characters.")]
-        public string FolderPath { get; set; } = string.Empty;
-    }
-
     private List<IGrouping<Album, MediaFile>>? groupedFiles;
-    private List<MediaJob> jobs = [];
-    private bool isNewFolderModalOpen = false;
-    private NewFolderFormModel newFolderFormModel = new();
-    private string? errorMessage;
-    private string? successMessage;
-    private readonly CancellationTokenSource refreshCancellation = new();
-    private Task? refreshTask;
 
     protected override async Task OnInitializedAsync()
     {
-        await RefreshDataAsync();
-        refreshTask = RefreshJobsPeriodicallyAsync(refreshCancellation.Token);
-    }
-
-    private void OpenNewFolderModal()
-    {
-        isNewFolderModalOpen = true;
-    }
-
-    private void CloseNewFolderModal()
-    {
-        isNewFolderModalOpen = false;
-        newFolderFormModel = new();
-        errorMessage = null;
-        successMessage = null;
-    }
-
-    private async Task CreateNewFolder()
-    {
-        if (string.IsNullOrWhiteSpace(newFolderFormModel.FolderPath))
-        {
-            errorMessage = "Folder path cannot be empty.";
-            return;
-        }
-
-        var sourceDirectory = new DirectoryInfo(newFolderFormModel.FolderPath);
-        if (!sourceDirectory.Exists)
-        {
-            errorMessage = "The folder path does not exist.";
-            return;
-        }
-
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            db.MediaJobs.Add(new MediaJob { SourcePath = sourceDirectory.FullName });
-            await db.SaveChangesAsync();
-            await RefreshDataAsync();
-            CloseNewFolderModal();
-            successMessage = "Folder import queued.";
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Error creating folder: {ex.Message}";
-        }
-    }
-
-    private async Task ChangeJobStatusAsync(int jobId, string expectedStatus, string newStatus, bool markFinished = false)
-    {
-        try
-        {
-            await using var db = await DbFactory.CreateDbContextAsync();
-            var query = db.MediaJobs.Where(job => job.Id == jobId && job.Status == expectedStatus);
-            var updated = markFinished
-                ? await query.ExecuteUpdateAsync(updates => updates
-                    .SetProperty(job => job.Status, newStatus)
-                    .SetProperty(job => job.FinishedAt, DateTime.UtcNow))
-                : await query.ExecuteUpdateAsync(updates => updates
-                    .SetProperty(job => job.Status, newStatus));
-
-            if (updated == 1 && newStatus == MediaJob.Paused)
-                JobExecutionControl.Pause(jobId);
-
-            jobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt).Take(10).ToListAsync();
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Error updating import job: {ex.Message}";
-        }
-    }
-
-    private async Task RefreshDataAsync()
-    {
         await using var db = await DbFactory.CreateDbContextAsync();
-        var files = await db.Files.Include(file => file.Album).Where(file => !file.Deleted).ToListAsync();
+        var files = await db.Files.Include(file => file.Album)
+            .Where(file => !file.Deleted)
+            .OrderBy(file => file.Album.Name)
+            .ThenBy(file => file.Name)
+            .ToListAsync();
         groupedFiles = files.GroupBy(file => file.Album).ToList();
-        jobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt).Take(10).ToListAsync();
     }
 
-    private async Task RefreshJobsPeriodicallyAsync(CancellationToken cancellationToken)
+    private static string FormatSize(long bytes)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        try
-        {
-            while (await timer.WaitForNextTickAsync(cancellationToken))
-            {
-                var completedJobIds = new HashSet<int>();
-                await InvokeAsync(() =>
-                {
-                    completedJobIds = jobs
-                        .Where(job => job.Status is MediaJob.Paused or MediaJob.Cancelled or MediaJob.Completed or MediaJob.Failed)
-                        .Select(job => job.Id)
-                        .ToHashSet();
-                });
-
-                await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
-                var refreshedJobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt)
-                    .Take(10)
-                    .ToListAsync(cancellationToken);
-                List<IGrouping<Album, MediaFile>>? refreshedGroups = null;
-                if (refreshedJobs.Any(job =>
-                        (job.Status is MediaJob.Paused or MediaJob.Cancelled or MediaJob.Completed or MediaJob.Failed) &&
-                        !completedJobIds.Contains(job.Id)))
-                {
-                    var files = await db.Files.Include(file => file.Album)
-                        .Where(file => !file.Deleted)
-                        .ToListAsync(cancellationToken);
-                    refreshedGroups = files.GroupBy(file => file.Album).ToList();
-                }
-
-                await InvokeAsync(() =>
-                {
-                    jobs = refreshedJobs;
-                    if (refreshedGroups is not null)
-                        groupedFiles = refreshedGroups;
-                    StateHasChanged();
-                });
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception exception)
-        {
-            await InvokeAsync(() =>
-            {
-                errorMessage = $"Error refreshing import status: {exception.Message}";
-                StateHasChanged();
-            });
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await refreshCancellation.CancelAsync();
-        if (refreshTask is not null)
-        {
-            try
-            {
-                await refreshTask;
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }
-
-        refreshCancellation.Dispose();
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024d:0.#} KB";
+        if (bytes < 1024 * 1024 * 1024) return $"{bytes / (1024d * 1024):0.#} MB";
+        return $"{bytes / (1024d * 1024 * 1024):0.#} GB";
     }
 }

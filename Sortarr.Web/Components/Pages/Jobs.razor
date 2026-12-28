@@ -1,0 +1,222 @@
+@page "/jobs"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using Sortarr.Web.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Forms
+@using System.ComponentModel.DataAnnotations
+@inject IDbContextFactory<SortarrContext> DbFactory
+@inject MediaJobExecutionControl JobExecutionControl
+
+<PageTitle>Import Jobs</PageTitle>
+
+<div class="page-header">
+    <div>
+        <p class="eyebrow">Library maintenance</p>
+        <h1>Import jobs</h1>
+    </div>
+    <button class="btn btn-primary" @onclick="OpenNewFolderModal">Add folder</button>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(successMessage))
+{
+    <div class="alert alert-success">@successMessage</div>
+}
+
+@if (jobs.Count == 0)
+{
+    <div class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">J</div>
+        <h2>No import jobs</h2>
+        <p>Add a source folder to queue media for indexing.</p>
+    </div>
+}
+else
+{
+    <div class="jobs-list">
+        @foreach (var job in jobs)
+        {
+            <article class="job-card">
+                <div class="job-main">
+                    <span class="status-badge status-@job.Status.ToLowerInvariant()">@job.Status</span>
+                    <h2>@job.SourcePath</h2>
+                    <p>
+                        @job.FilesProcessed of @job.TotalFiles files
+                        @if (job.DuplicatesSkipped > 0)
+                        {
+                            <span>- @job.DuplicatesSkipped duplicates skipped</span>
+                        }
+                    </p>
+                    @if (!string.IsNullOrWhiteSpace(job.Error))
+                    {
+                        <p class="job-error">@job.Error</p>
+                    }
+                </div>
+                <div class="job-actions">
+                    @if (job.Status == MediaJob.Running)
+                    {
+                        <button class="btn btn-outline-secondary" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Running, MediaJob.Paused)">Pause</button>
+                    }
+                    else if (job.Status == MediaJob.Paused)
+                    {
+                        <button class="btn btn-primary" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Paused, MediaJob.Pending)">Continue</button>
+                        <button class="btn btn-outline-danger" @onclick="() => ChangeJobStatusAsync(job.Id, MediaJob.Paused, MediaJob.Cancelled, true)">Cancel</button>
+                    }
+                </div>
+            </article>
+        }
+    </div>
+}
+
+<div class="modal fade @(isNewFolderModalOpen ? "show d-block" : "")" tabindex="-1" style="background:rgba(15,23,42,0.55);" role="dialog" aria-modal="true" aria-hidden="@(isNewFolderModalOpen ? "false" : "true")">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5">Add source folder</h2>
+                <button type="button" class="btn-close" aria-label="Close" @onclick="CloseNewFolderModal"></button>
+            </div>
+            <EditForm Model="newFolderFormModel" OnValidSubmit="CreateNewFolder">
+                <div class="modal-body">
+                    <DataAnnotationsValidator />
+                    <label for="folderPath" class="form-label">Folder path</label>
+                    <InputText id="folderPath" @bind-Value="newFolderFormModel.FolderPath" class="form-control" placeholder="/media/movies" />
+                    <ValidationMessage For="@(() => newFolderFormModel.FolderPath)" />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseNewFolderModal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Queue import</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+@code {
+    private class NewFolderFormModel
+    {
+        [Required(ErrorMessage = "Folder path is required.")]
+        [StringLength(500, ErrorMessage = "Folder path must not exceed 500 characters.")]
+        public string FolderPath { get; set; } = string.Empty;
+    }
+
+    private readonly CancellationTokenSource refreshCancellation = new();
+    private List<MediaJob> jobs = [];
+    private NewFolderFormModel newFolderFormModel = new();
+    private Task? refreshTask;
+    private bool isNewFolderModalOpen;
+    private string? errorMessage;
+    private string? successMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshJobsAsync();
+        refreshTask = RefreshJobsPeriodicallyAsync(refreshCancellation.Token);
+    }
+
+    private void OpenNewFolderModal() => isNewFolderModalOpen = true;
+
+    private void CloseNewFolderModal()
+    {
+        isNewFolderModalOpen = false;
+        newFolderFormModel = new();
+        errorMessage = null;
+    }
+
+    private async Task CreateNewFolder()
+    {
+        if (string.IsNullOrWhiteSpace(newFolderFormModel.FolderPath))
+        {
+            errorMessage = "Folder path cannot be empty.";
+            return;
+        }
+
+        var sourceDirectory = new DirectoryInfo(newFolderFormModel.FolderPath);
+        if (!sourceDirectory.Exists)
+        {
+            errorMessage = "The folder path does not exist.";
+            return;
+        }
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.MediaJobs.Add(new MediaJob { SourcePath = sourceDirectory.FullName });
+            await db.SaveChangesAsync();
+            await RefreshJobsAsync();
+            CloseNewFolderModal();
+            successMessage = "Folder import queued.";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error creating folder: {ex.Message}";
+        }
+    }
+
+    private async Task ChangeJobStatusAsync(int jobId, string expectedStatus, string newStatus, bool markFinished = false)
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var query = db.MediaJobs.Where(job => job.Id == jobId && job.Status == expectedStatus);
+            var updated = markFinished
+                ? await query.ExecuteUpdateAsync(updates => updates
+                    .SetProperty(job => job.Status, newStatus)
+                    .SetProperty(job => job.FinishedAt, DateTime.UtcNow))
+                : await query.ExecuteUpdateAsync(updates => updates
+                    .SetProperty(job => job.Status, newStatus));
+
+            if (updated == 1 && newStatus == MediaJob.Paused)
+                JobExecutionControl.Pause(jobId);
+
+            await RefreshJobsAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error updating import job: {ex.Message}";
+        }
+    }
+
+    private async Task RefreshJobsAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        jobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt).Take(20).ToListAsync();
+    }
+
+    private async Task RefreshJobsPeriodicallyAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await using var db = await DbFactory.CreateDbContextAsync(cancellationToken);
+                var refreshedJobs = await db.MediaJobs.OrderByDescending(job => job.CreatedAt)
+                    .Take(20)
+                    .ToListAsync(cancellationToken);
+                await InvokeAsync(() =>
+                {
+                    jobs = refreshedJobs;
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await refreshCancellation.CancelAsync();
+        if (refreshTask is not null)
+        {
+            try { await refreshTask; }
+            catch (OperationCanceledException) { }
+        }
+        refreshCancellation.Dispose();
+    }
+}
