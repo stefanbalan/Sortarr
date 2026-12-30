@@ -9,138 +9,135 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
 {
     private readonly string _mediaPath = configuration["Media:Path"] ?? "media";
 
-    public async Task ScanAndCompareAsync()
+    public async Task ScanAndCompareAsync(MediaJob? job = null, CancellationToken cancellationToken = default)
     {
-        // Get all files in the media directory (non-recursive, adjust as needed)
         var mediaDirectory = new DirectoryInfo(_mediaPath);
         if (!mediaDirectory.Exists)
+        {
+            if (job is not null)
+                throw new DirectoryNotFoundException($"Media directory does not exist: {mediaDirectory.FullName}");
             return;
-
-        var directoriesOnDisk = mediaDirectory.GetDirectories("*", SearchOption.AllDirectories).ToList();
-
-        foreach (var directoryInfo in directoriesOnDisk)
-        {
-            await RefreshDirectory(directoryInfo);
         }
-    }
 
-    private async Task RefreshDirectory(DirectoryInfo directoryInfo)
-    {
-        var filesOnDisk = directoryInfo.EnumerateFiles("*", SearchOption.AllDirectories).ToList();
-        List<FileInfo> possiblyNewFiles;
-        List<MediaFile> filesInDb = new List<MediaFile>();
+        var directoriesOnDisk = mediaDirectory.GetDirectories("*", SearchOption.AllDirectories)
+            .Select(directory => (Directory: directory, Files: directory.EnumerateFiles().ToList()))
+            .ToList();
+        var unmatchedFiles = (await context.Files.Include(file => file.Album)
+            .ToListAsync(cancellationToken)).ToList();
 
-
-        var albumPath = Path.GetRelativePath(_mediaPath, directoryInfo.FullName);
-        var album = await context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath);
-
-        if (album is null)
+        if (job is not null)
         {
-            album = new Album
-            {
-                Name = directoryInfo.Name,
-                Path = albumPath
-            };
-            context.Albums.Add(album);
-            possiblyNewFiles = filesOnDisk;
+            job.TotalFiles = directoriesOnDisk.Sum(directory => directory.Files.Count);
+            await context.SaveChangesAsync(cancellationToken);
         }
-        else
-        {
-            // Get all files in the database
-            filesInDb = await context.Files
-                .Include(mediaFile => mediaFile.Album)
-                .Where(f => f.AlbumId == album.Id).ToListAsync();
 
-            // Add new files
-            possiblyNewFiles = filesOnDisk.Where(fond =>
+        foreach (var (directoryInfo, filesOnDisk) in directoriesOnDisk)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var albumPath = Path.GetRelativePath(mediaDirectory.FullName, directoryInfo.FullName);
+            var album = await context.Albums.FirstOrDefaultAsync(a => a.Path == albumPath, cancellationToken);
+            if (album is null)
             {
-                var inDb = filesInDb.FirstOrDefault(fdb => fdb.Name == fond.Name && fdb.Size == fond.Length);
-                if (inDb is not null)
+                album = new Album { Name = directoryInfo.Name, Path = albumPath };
+                context.Albums.Add(album);
+            }
+
+            foreach (var fileInfo in filesOnDisk)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var existing = unmatchedFiles.FirstOrDefault(file =>
+                    file.AlbumId == album.Id &&
+                    file.Name == fileInfo.Name &&
+                    file.Size == fileInfo.Length);
+
+                if (existing is not null)
                 {
-                    filesInDb.Remove(inDb);
-                    return false;
+                    unmatchedFiles.RemoveAll(file => ReferenceEquals(file, existing));
+                    if (existing.Deleted)
+                    {
+                        existing.Deleted = false;
+                        existing.AddHistory("added");
+                    }
+                }
+                else
+                {
+                    var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
+                    existing = unmatchedFiles.FirstOrDefault(file =>
+                        file.Size == fileInfo.Length &&
+                        (!string.IsNullOrEmpty(file.Hash)
+                            ? string.Equals(file.Hash, hash, StringComparison.OrdinalIgnoreCase)
+                            : Math.Abs((file.CreationTime - fileInfo.CreationTime).TotalDays) <= 1));
+
+                    if (existing is not null)
+                    {
+                        var previousName = existing.Name;
+                        var previousAlbumPath = existing.Album.Path;
+                        var moved = previousName != fileInfo.Name || existing.AlbumId != album.Id;
+                        unmatchedFiles.RemoveAll(file => ReferenceEquals(file, existing));
+                        existing.Name = fileInfo.Name;
+                        existing.Size = fileInfo.Length;
+                        existing.CreationTime = fileInfo.CreationTime;
+                        existing.Hash = hash;
+                        existing.Deleted = false;
+                        existing.AlbumId = album.Id;
+                        existing.Album = album;
+
+                        if (moved)
+                        {
+                            existing.AddHistory("moved", previousName);
+                            var description = $"previousName='{previousName}', newName='{fileInfo.Name}'";
+                            if (previousAlbumPath != albumPath)
+                                description += $", previousAlbum='{previousAlbumPath}', newAlbum='{albumPath}'";
+                            context.ActionLogs.Add(new ActionLog(ActionType.FileMoved)
+                            {
+                                MediaFile = existing,
+                                Description = description,
+                                Timestamp = DateTime.UtcNow
+                            });
+                        }
+                        else
+                        {
+                            existing.AddHistory("added");
+                        }
+                    }
+                    else
+                    {
+                        var newMediaFile = await MediaFile.FromFileAsync(fileInfo, album, hash);
+                        newMediaFile.AddHistory("added");
+                        context.Files.Add(newMediaFile);
+                        context.ActionLogs.Add(new ActionLog(ActionType.FileAdded)
+                        {
+                            MediaFile = newMediaFile,
+                            Description = $"name='{newMediaFile.Name}', album='{album.Path}', size='{newMediaFile.Size}', hash='{newMediaFile.Hash}'",
+                            Timestamp = DateTime.UtcNow
+                        });
+                    }
                 }
 
-                return true; // possibly new
-            }).ToList();
+                if (job is not null)
+                    job.FilesProcessed++;
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
         }
 
-        foreach (var fileInfo in possiblyNewFiles)
+        foreach (var file in unmatchedFiles)
         {
-            // try to find if hash exists
-            var hash = await MetadataProvider.GetFileHashAsync(fileInfo);
-            // in same album
-            var existing = filesInDb.FirstOrDefault(fdb => fdb.Hash == hash && fdb.Size == fileInfo.Length);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (file.Deleted)
+                continue;
 
-            // in all db
-            if (existing is not null)
+            file.Deleted = true;
+            file.AddHistory("removed");
+            context.ActionLogs.Add(new ActionLog(ActionType.FileMissing)
             {
-                filesInDb.Remove(existing);
-            }
-            else
-            {
-                existing = await context.Files.Include(mediaFile => mediaFile.Album).FirstOrDefaultAsync(fdb => fdb.Hash == hash && fdb.Size == fileInfo.Length);
-            }
-
-            if (existing is not null)
-            {
-                // found by hash, so moved/renamed file
-                string changed = string.Empty;
-
-                if (existing.Name != fileInfo.Name)
-                {
-                    changed = $"previousName='{existing.Name}', newName='{fileInfo.Name}'";
-                    existing.Name = fileInfo.Name;
-                }
-
-                if (existing.Album.Name != albumPath)
-                {
-                    changed = string.IsNullOrEmpty(changed) ? string.Empty : $"{changed}, " + $"previousAlbum='{existing.Album.Name}', newAlbum='{albumPath}'";
-                    existing.AlbumId = album.Id;
-                    existing.Album = album;
-                }
-
-                context.ActionLogs.Add(new ActionLog(ActionType.FileMoved)
-                {
-                    MediaFileId = existing.Id,
-                    ActionType = ActionType.FileMoved,
-                    Description = changed,
-                    Timestamp = DateTime.Now
-                });
-            }
-            else
-            {
-                // not found by hash, truly a new file
-                var newMediaFile = await MediaFile.FromFileAsync(fileInfo, album, hash);
-                context.Files.Add(newMediaFile);
-                context.ActionLogs.Add(new ActionLog(ActionType.FileAdded)
-                {
-                    MediaFile = newMediaFile,
-                    // MediaFileId = newMediaFile.Id,
-                    Description = $"name='{newMediaFile.Name}', album='{album.Path}', size='{newMediaFile.Size}', hash='{newMediaFile.Hash}'",
-                    Timestamp = DateTime.Now
-                });
-            }
+                MediaFile = file,
+                Description = $"name='{file.Name}', album='{file.Album.Path}'",
+                Timestamp = DateTime.UtcNow
+            });
         }
 
-        // Remove missing files
-        foreach (var file in filesInDb)
-        {
-            var filePathOnDisk = Path.Combine(directoryInfo.FullName, file.Name);
-            if (!File.Exists(filePathOnDisk))
-            {
-                file.Deleted = true;
-                context.ActionLogs.Add(new ActionLog(ActionType.FileMissing)
-                {
-                    MediaFileId = file.Id,
-                    Description = $"name='{file.Name}', album='{album.Path}'",
-                    Timestamp = DateTime.Now
-                });
-                context.Files.Update(file);
-            }
-        }
-
-        await context.SaveChangesAsync();
+        await context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task IndexNewDirectoryAsync(
@@ -218,6 +215,7 @@ public class MediaFileScanner(SortarrContext context, IConfiguration configurati
             // Create MediaFile and set SourcePath
             var mediaFile = await MediaFile.FromFileAsync(new FileInfo(destPath), album, hash);
             mediaFile.SourcePath = fileInfo.FullName;
+            mediaFile.AddHistory("added");
             context.Files.Add(mediaFile);
             job.FilesProcessed++;
             await context.SaveChangesAsync(cancellationToken);

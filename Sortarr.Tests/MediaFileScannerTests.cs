@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Sortarr.Web.Data;
+using System.Text.Json;
 using Xunit;
 
 namespace Sortarr.Tests;
@@ -21,6 +22,15 @@ public class MediaFileScannerTests
     }
 
     [Fact]
+    public async Task ScanAndCompareAsync_WhenBackgroundScanMediaDirectoryDoesNotExist_Fails()
+    {
+        await using var fixture = await ScannerFixture.CreateAsync();
+
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
+            fixture.ScanAsync(new MediaJob { SourcePath = "media", IsLibraryScan = true }));
+    }
+
+    [Fact]
     public async Task ScanAndCompareAsync_WhenFileIsDiscovered_AddsAlbumFileAndLog()
     {
         await using var fixture = await ScannerFixture.CreateAsync();
@@ -37,6 +47,8 @@ public class MediaFileScannerTests
         Assert.Equal(album.Id, file.AlbumId);
         Assert.Equal(ActionType.FileAdded, actionLog.ActionType);
         Assert.Equal(file.Id, actionLog.MediaFileId);
+        var history = JsonSerializer.Deserialize<List<MediaFileChange>>(file.History);
+        Assert.Equal("added", Assert.Single(history!).Status);
     }
 
     [Fact]
@@ -71,6 +83,30 @@ public class MediaFileScannerTests
         Assert.Equal(ActionType.FileMoved, actionLog.ActionType);
         Assert.Equal(file.Id, actionLog.MediaFileId);
         Assert.Equal("previousName='old.bin', newName='new.bin'", actionLog.Description);
+        var change = JsonSerializer.Deserialize<List<MediaFileChange>>(file.History)!.Last();
+        Assert.Equal("moved", change.Status);
+        Assert.Equal("old.bin", change.PreviousName);
+    }
+
+    [Fact]
+    public async Task ScanAndCompareAsync_WhenFileMovesToAnotherAlbum_UpdatesAlbumAndHistory()
+    {
+        await using var fixture = await ScannerFixture.CreateAsync();
+        var oldPath = await fixture.WriteFileAsync("old-album", "old.bin", "track contents");
+        await fixture.ScanAsync();
+        var originalFile = await fixture.Context.Files.SingleAsync();
+        var newAlbumPath = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(oldPath)!)!, "new-album");
+        Directory.CreateDirectory(newAlbumPath);
+
+        File.Move(oldPath, Path.Combine(newAlbumPath, "new.bin"));
+        await fixture.ScanAsync();
+
+        var file = await fixture.Context.Files.SingleAsync();
+        Assert.Equal(originalFile.Id, file.Id);
+        Assert.Equal("new-album", file.Album.Path);
+        var change = JsonSerializer.Deserialize<List<MediaFileChange>>(file.History)!.Last();
+        Assert.Equal("moved", change.Status);
+        Assert.Equal("old.bin", change.PreviousName);
     }
 
     [Fact]
@@ -90,6 +126,83 @@ public class MediaFileScannerTests
         Assert.True(file.Deleted);
         Assert.Equal(ActionType.FileMissing, actionLog.ActionType);
         Assert.Equal(file.Id, actionLog.MediaFileId);
+        var change = JsonSerializer.Deserialize<List<MediaFileChange>>(file.History)!.Last();
+        Assert.Equal("removed", change.Status);
+        Assert.NotEqual(default, change.Date);
+    }
+
+    [Fact]
+    public async Task ScanAndCompareAsync_WhenAlbumDirectoryIsMissing_MarksFilesDeleted()
+    {
+        await using var fixture = await ScannerFixture.CreateAsync();
+        var filePath = await fixture.WriteFileAsync("album", "track.bin", "track contents");
+        await fixture.ScanAsync();
+        var originalFile = await fixture.Context.Files.SingleAsync();
+
+        Directory.Delete(Path.GetDirectoryName(filePath)!, recursive: true);
+        await fixture.ScanAsync();
+
+        var file = await fixture.Context.Files.SingleAsync();
+        Assert.Equal(originalFile.Id, file.Id);
+        Assert.True(file.Deleted);
+        Assert.Equal("removed", JsonSerializer.Deserialize<List<MediaFileChange>>(file.History)!.Last().Status);
+    }
+
+    [Fact]
+    public async Task ScanAndCompareAsync_WhenHashIsMissing_MatchesSameSizeFileWithinOneDay()
+    {
+        await using var fixture = await ScannerFixture.CreateAsync();
+        var oldPath = await fixture.WriteFileAsync("album", "old.bin", "track contents");
+        await fixture.ScanAsync();
+        var originalFile = await fixture.Context.Files.SingleAsync();
+        originalFile.Hash = string.Empty;
+        originalFile.CreationTime = File.GetCreationTime(oldPath).AddHours(23);
+        await fixture.Context.SaveChangesAsync();
+
+        File.Move(oldPath, Path.Combine(Path.GetDirectoryName(oldPath)!, "new.bin"));
+        await fixture.ScanAsync();
+
+        var file = await fixture.Context.Files.SingleAsync();
+        Assert.Equal(originalFile.Id, file.Id);
+        Assert.Equal("new.bin", file.Name);
+        Assert.False(file.Deleted);
+    }
+
+    [Fact]
+    public async Task ScanAndCompareAsync_WhenHashIsMissing_DoesNotMatchFileMoreThanOneDayApart()
+    {
+        await using var fixture = await ScannerFixture.CreateAsync();
+        var oldPath = await fixture.WriteFileAsync("album", "old.bin", "track contents");
+        await fixture.ScanAsync();
+        var originalFile = await fixture.Context.Files.SingleAsync();
+        originalFile.Hash = string.Empty;
+        originalFile.CreationTime = File.GetCreationTime(oldPath).AddDays(-2);
+        await fixture.Context.SaveChangesAsync();
+
+        File.Move(oldPath, Path.Combine(Path.GetDirectoryName(oldPath)!, "new.bin"));
+        await fixture.ScanAsync();
+
+        var files = await fixture.Context.Files.OrderBy(file => file.Id).ToListAsync();
+        Assert.Equal(2, files.Count);
+        Assert.True(files[0].Deleted);
+        Assert.Equal("new.bin", files[1].Name);
+    }
+
+    [Fact]
+    public async Task MediaFile_AddHistory_KeepsOnlyTheLastFiveChanges()
+    {
+        await using var fixture = await ScannerFixture.CreateAsync();
+        await fixture.WriteFileAsync("album", "track.bin", "track contents");
+        await fixture.ScanAsync();
+        var file = await fixture.Context.Files.SingleAsync();
+
+        for (var index = 1; index <= 6; index++)
+            file.AddHistory($"change-{index}");
+
+        var history = JsonSerializer.Deserialize<List<MediaFileChange>>(file.History)!;
+        Assert.Equal(5, history.Count);
+        Assert.Equal("change-2", history[0].Status);
+        Assert.Equal("change-6", history[^1].Status);
     }
 
     private sealed class ScannerFixture : IAsyncDisposable
@@ -120,7 +233,7 @@ public class MediaFileScannerTests
                 .UseSqlite(connection)
                 .Options;
             var context = new SortarrContext(options);
-            await context.Database.EnsureCreatedAsync();
+            await context.Database.MigrateAsync();
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["Media:Path"] = mediaPath })
                 .Build();
@@ -137,7 +250,7 @@ public class MediaFileScannerTests
             return filePath;
         }
 
-        public Task ScanAsync() => _scanner.ScanAndCompareAsync();
+        public Task ScanAsync(MediaJob? job = null) => _scanner.ScanAndCompareAsync(job);
 
         public async ValueTask DisposeAsync()
         {

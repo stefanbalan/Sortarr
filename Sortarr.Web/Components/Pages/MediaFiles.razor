@@ -1,7 +1,9 @@
 @page "/"
+@rendermode InteractiveServer
 @using Sortarr.Web.Data
 @using Microsoft.EntityFrameworkCore
 @inject IDbContextFactory<SortarrContext> DbFactory
+@inject IConfiguration Configuration
 
 <PageTitle>Media Library</PageTitle>
 
@@ -10,8 +12,20 @@
         <p class="eyebrow">Library</p>
         <h1>Media files</h1>
     </div>
-    <a class="btn btn-primary" href="jobs">Manage jobs</a>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-primary" @onclick="QueueLibraryRescan">Rescan library</button>
+        <a class="btn btn-primary" href="jobs">Manage jobs</a>
+    </div>
 </div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="alert alert-success">@message</div>
+}
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
 
 @if (groupedFiles == null)
 {
@@ -33,7 +47,7 @@ else
 {
     <div class="library-summary">
         <span><strong>@groupedFiles.Count</strong> albums</span>
-        <span><strong>@groupedFiles.Sum(group => group.Count())</strong> files</span>
+        <span><strong>@groupedFiles.Sum(group => group.Count(file => !file.Deleted))</strong> files</span>
     </div>
 
     <div class="album-grid">
@@ -45,18 +59,24 @@ else
                         <p class="album-path">@group.Key.Path</p>
                         <h2>@group.Key.Name</h2>
                     </div>
-                    <span class="file-count">@group.Count()</span>
+                    <span class="file-count">@group.Count(file => !file.Deleted)</span>
                 </div>
                 @if (!string.IsNullOrWhiteSpace(group.Key.Description))
                 {
                     <p class="album-description">@group.Key.Description</p>
                 }
                 <div class="file-list">
+                    <div class="file-row file-row-header">
+                        <span>File</span>
+                        <span>Size</span>
+                        <span>History</span>
+                    </div>
                     @foreach (var file in group.Take(8))
                     {
                         <div class="file-row">
-                            <span class="file-name">@file.Name</span>
+                            <span class="file-name @(file.Deleted ? "file-removed" : "")">@file.Name</span>
                             <span class="file-meta">@FormatSize(file.Size)</span>
+                            <span class="file-history" title="@file.History">@file.History</span>
                         </div>
                     }
                     @if (group.Count() > 8)
@@ -71,16 +91,39 @@ else
 
 @code {
     private List<IGrouping<Album, MediaFile>>? groupedFiles;
+    private string? message;
+    private string? errorMessage;
 
     protected override async Task OnInitializedAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
         var files = await db.Files.Include(file => file.Album)
-            .Where(file => !file.Deleted)
             .OrderBy(file => file.Album.Name)
+            .ThenBy(file => file.Deleted)
             .ThenBy(file => file.Name)
             .ToListAsync();
         groupedFiles = files.GroupBy(file => file.Album).ToList();
+    }
+
+    private async Task QueueLibraryRescan()
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            db.MediaJobs.Add(new MediaJob
+            {
+                SourcePath = Configuration["Media:Path"] ?? "media",
+                IsLibraryScan = true
+            });
+            await db.SaveChangesAsync();
+            message = "Library rescan queued.";
+            errorMessage = null;
+        }
+        catch (Exception exception)
+        {
+            errorMessage = $"Error queueing library rescan: {exception.Message}";
+            message = null;
+        }
     }
 
     private static string FormatSize(long bytes)

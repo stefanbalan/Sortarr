@@ -4,6 +4,7 @@ public class MediaJob
 {
     public int Id { get; set; }
     public required string SourcePath { get; set; }
+    public bool IsLibraryScan { get; set; }
     public string Status { get; set; } = Pending;
     public int FilesProcessed { get; set; }
     public int TotalFiles { get; set; }

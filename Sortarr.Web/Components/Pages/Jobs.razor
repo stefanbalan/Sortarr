@@ -43,7 +43,7 @@ else
             <article class="job-card">
                 <div class="job-main">
                     <span class="status-badge status-@job.Status.ToLowerInvariant()">@job.Status</span>
-                    <h2>@job.SourcePath</h2>
+                    <h2>@(job.IsLibraryScan ? "Library rescan" : job.SourcePath)</h2>
                     <p>
                         @job.FilesProcessed of @job.TotalFiles files
                         @if (job.DuplicatesSkipped > 0)

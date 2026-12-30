@@ -1,5 +1,7 @@
 using FastHashes;
 using Sortarr.Web.Providers;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Sortarr.Web.Data;
 
@@ -14,6 +16,7 @@ public sealed class MediaFile : IEquatable<MediaFile>
     public required string Hash { get; set; }
     public bool Deleted { get; set; }
     public string? SourcePath { get; set; }
+    public string History { get; set; } = "[]";
 
     public bool Equals(MediaFile? other)
     {
@@ -27,6 +30,13 @@ public sealed class MediaFile : IEquatable<MediaFile>
 
     public override int GetHashCode()
         => Hash != null ? Hash.GetHashCode() : 0;
+
+    public void AddHistory(string status, string? previousName = null)
+    {
+        var history = JsonSerializer.Deserialize<List<MediaFileChange>>(History) ?? [];
+        history.Add(new MediaFileChange(status, DateTime.UtcNow, previousName));
+        History = JsonSerializer.Serialize(history.TakeLast(5));
+    }
 
     public static bool operator ==(MediaFile left, MediaFile right)
         => Equals(left, right);
@@ -49,3 +59,8 @@ public sealed class MediaFile : IEquatable<MediaFile>
         };
     }
 }
+
+public record MediaFileChange(
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("date")] DateTime Date,
+    [property: JsonPropertyName("previousName")] string? PreviousName = null);

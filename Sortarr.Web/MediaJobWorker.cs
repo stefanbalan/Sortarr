@@ -34,7 +34,10 @@ public sealed class MediaJobWorker(
                 await context.SaveChangesAsync(stoppingToken);
 
                 var scanner = scope.ServiceProvider.GetRequiredService<MediaFileScanner>();
-                await scanner.IndexNewDirectoryAsync(new DirectoryInfo(job.SourcePath), job, jobCancellation.Token);
+                if (job.IsLibraryScan)
+                    await scanner.ScanAndCompareAsync(job, jobCancellation.Token);
+                else
+                    await scanner.IndexNewDirectoryAsync(new DirectoryInfo(job.SourcePath), job, jobCancellation.Token);
                 await context.MediaJobs
                     .Where(candidate => candidate.Id == job.Id && candidate.Status == MediaJob.Running)
                     .ExecuteUpdateAsync(updates => updates

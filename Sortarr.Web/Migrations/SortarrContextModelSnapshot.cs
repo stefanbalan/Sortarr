@@ -89,6 +89,10 @@ namespace Sortarr.Web.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("History")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -118,6 +122,9 @@ namespace Sortarr.Web.Migrations
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsLibraryScan")
                         .HasColumnType("INTEGER");
 
                     b.Property<DateTime>("CreatedAt")

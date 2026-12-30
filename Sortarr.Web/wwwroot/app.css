@@ -119,12 +119,19 @@ html, body {
 }
 
 .file-row {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.25fr);
+    align-items: start;
     gap: 1rem;
     padding: 0.65rem 1.25rem;
     border-bottom: 1px solid #edf1f6;
     font-size: 0.875rem;
+}
+
+.file-row-header {
+    color: var(--sortarr-muted);
+    font-size: 0.75rem;
+    font-weight: 700;
 }
 
 .file-row:last-child {
@@ -137,12 +144,24 @@ html, body {
     white-space: nowrap;
 }
 
+.file-removed {
+    color: var(--sortarr-muted);
+    text-decoration: line-through;
+}
+
 .file-meta {
     flex: 0 0 auto;
     color: var(--sortarr-muted);
 }
 
+.file-history {
+    color: var(--sortarr-muted);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
 .file-row-more {
+    grid-column: 1 / -1;
     color: var(--sortarr-muted);
 }
 
