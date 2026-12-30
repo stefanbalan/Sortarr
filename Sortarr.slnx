@@ -3,4 +3,5 @@
     <File Path="compose.yaml" />
   </Folder>
   <Project Path="Sortarr.Web/Sortarr.Web.csproj" />
+  <Project Path="Sortarr.Tests/Sortarr.Tests.csproj" />
 </Solution>
